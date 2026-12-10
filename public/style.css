@@ -11,7 +11,12 @@ header, main { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding-top: 20px; }
 h1 { font-size: 22px; margin: 0; } h2 { font-size: 16px; margin: 0 0 8px; }
 nav { display: flex; gap: 4px; }
-#hub { margin: 0 0 0 auto; color: var(--muted); font-size: 13px; } #hub.bad { color: var(--bad); font-weight: 600; }
+.status { margin-left: auto; display: flex; flex-direction: column; gap: 3px; }
+#hub { margin: 0; color: var(--muted); font-size: 13px; } #hub.bad { color: var(--bad); font-weight: 600; }
+/* An underline beneath the status that fills up until the next refresh. */
+#countdown { height: 2px; background: var(--line); border-radius: 1px; overflow: hidden; }
+#countdown i { display: block; height: 100%; width: 0; background: var(--muted); transition: width 250ms linear; }
+@media (prefers-reduced-motion: reduce) { #countdown i { transition: none; } }
 main { padding-top: 16px; padding-bottom: 60px; }
 button, input, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
 input[type=checkbox] { accent-color: var(--accent); }
@@ -37,10 +42,6 @@ td small { display: block; color: var(--muted); font-size: 12px; }
 .alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--warn); border: 1px solid var(--warnline); border-radius: 10px; padding: 12px 16px; margin-bottom: 12px; }
 .alert p { margin: 0; flex: 1 1 300px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin: 16px 0; } .cols .card { padding: 14px 0 0; overflow-x: auto; } .cols h2 { padding: 0 16px; }
-#chart, .chart { display: flex; align-items: flex-end; gap: 2px; height: 190px; margin-top: 12px; }
-.col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-radius: 4px; } .col:hover { background: var(--hover); }
-.col i { display: block; width: 100%; max-width: 24px; background: var(--accent); border-radius: 4px 4px 0 0; } .col span { height: 22px; border-top: 1px solid var(--line); width: 100%; text-align: center; font-size: 11px; color: var(--muted); white-space: nowrap; padding-top: 3px; }
-#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 6px; padding: 6px 10px; font-size: 13px; z-index: 5; white-space: pre-line; }
 dialog { color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(440px, calc(100vw - 32px)); } dialog::backdrop { background: #0007; }
 dialog label { display: block; margin-top: 12px; font-size: 13px; color: var(--muted); } dialog label input, dialog label select { display: block; width: 100%; margin-top: 3px; font-size: 15px; color: var(--ink); background: var(--bg); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; font-size: 13px; } dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
@@ -58,9 +59,6 @@ tr.hubev td { background: light-dark(#f7f8fa, #1a1e22); } tr.gap td { background
 .scroller > div > .card:first-child { border-radius: 0 0 10px 10px; }
 .history td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .history td:nth-child(4) { white-space: normal; }
 .devices td.watch { font-size: 16px; }
-.chart.thin { gap: 1px; } .chart.thin .col i { max-width: none; border-radius: 2px 2px 0 0; }
-.col i.fail { background: var(--bad); } .col i.none { height: 150px; background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line) 3px 5px); border-radius: 0; }
-.chart.thin .col span { overflow: visible; text-align: left; }
-.tile.badtile { border-color: var(--bad); } .tile.badtile b { color: var(--bad); } .tile.warntile { background: var(--warn); border-color: var(--warnline); }
+.tile.badtile { border-color: var(--bad); } .tile.badtile b { color: var(--bad); }
 #nmesh, #ntidy { padding: 14px 0 6px; } #nmesh h2, #ntidy h2, #ntidy h3 { padding: 0 16px; } #ntidy h3 { font-size: 14px; margin: 14px 0 4px; }
-.pad { padding: 4px 16px 8px; margin: 0; } #nevents tr.off td { color: var(--muted); }
+.pad { padding: 4px 16px 8px; margin: 0; }

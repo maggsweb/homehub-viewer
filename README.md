@@ -2,7 +2,9 @@
 
 Shows who and what is on the home network, read from the BT Smart Hub 2. No hub password is needed, except for History.
 
-It runs in one of two ways. History is recorded only while one of them is running.
+It shows only what it can read from the hub right now, or what the hub itself recorded. Nothing is worked out from readings this PC happened to take, so there are no patchy charts or totals when the dashboard wasn't running. While the hub can't be read, Now and Network show nothing rather than out-of-date figures.
+
+It runs in one of two ways.
 
 ## In a browser
 
@@ -14,7 +16,7 @@ The same page is published as a Claude artifact that can be installed as a Windo
 
 - On first run, click **Allow and start**: the app needs full access to run Node on this PC. Node.js must be installed.
 - The app runs `node bridge.js` from this folder and talks to it over stdin/stdout. If `start.cmd` is already running, the bridge passes requests on to it. Otherwise the bridge runs the dashboard itself, and http://localhost:4180/ works too while the app is open.
-- Recording stops when the app closes.
+- Alerts for unknown and watched devices work only while the app or `start.cmd` is running.
 
 ### Publishing the app
 
@@ -31,9 +33,9 @@ Everything is in `config.json`. Every setting is required: the dashboard stops a
 
 - `hubHost`, `hubPort`: the hub's address and HTTPS port.
 - `port`: the dashboard's own port on this PC. `start.cmd` reads it too.
-- `pollSeconds`: seconds between hub readings and internet checks.
+- `pollSeconds`: seconds between hub readings and live internet checks.
 - `notifications`: Windows notifications for unknown and watched devices.
-- `internetServers`: public `host:port` servers timed by the Network tab. The internet counts as down only if none answers.
+- `internetServers`: public `host:port` servers timed for the Network tab's live reading. The internet counts as down only if none answers.
 - `checkTimeoutSeconds`, `hubTimeoutSeconds`, `hubLogTimeoutSeconds`: how long to wait for an internet check, a hub reading and a hub log read.
 - `logMinutes`, `logForgetMinutes`: how often History re-reads the hub log, and how long after History was last open the password is forgotten.
 - `refreshSeconds`: how often the page updates.
@@ -42,10 +44,9 @@ Everything is in `config.json`. Every setting is required: the dashboard stops a
 
 ## How it works
 
-- **Now** reads the hub's status pages every `pollSeconds`. Speed now is worked out from the hub's running data totals, averaged over the last minute.
-- **History** comes from the hub's own event log, read when you enter the hub password on the History tab. The password is kept in memory only, never saved. It's re-read every `logMinutes` while History is open, and forgotten `logForgetMinutes` after History was last open. Read-only: it logs out after each read.
-- **Network** times a connection from this PC to the hub and to `internetServers` every `pollSeconds` (no login, no data sent), keeps 31 days of results, and lists dropouts. It also shows where devices connect and a tidy-up list.
-- **Usage** shows data per day and per device.
+- **Now** reads the hub's status pages every `pollSeconds`: which devices are online, how they connect and their signal. Speed now is how fast the hub's data totals grew over the last minute.
+- **History** comes from the hub's own event log, read when you enter the hub password on the History tab. The password is kept in memory only, never saved. It's re-read every `logMinutes` while History is open, and forgotten `logForgetMinutes` after History was last open. Read-only: it logs out after each read. Because it's the hub's own record, it covers times this PC was off. The hub's log only holds so much, so if it fills up before it's next read, the missing stretch is shown as a gap.
+- **Network** shows the internet and hub response right now, timed from this PC (no login, no data sent, nothing kept), where devices connect, and a tidy-up list.
 
 ## Files
 
@@ -54,7 +55,7 @@ Everything is in `config.json`. Every setting is required: the dashboard stops a
 - `artifact.js`: builds the files to publish as the desktop app.
 - `lib/`: the dashboard itself (`server.js`), its settings (`config.js`), and reading the hub, its log, health checks, storage and notifications.
 - `public/`: the page, used by both the browser and the app.
-- `data/history.db`: names, history and usage. Back this up to keep them.
+- `data/history.db`: device names, types and alerts, and the hub log events read so far. Back this up to keep them.
 
 ## Troubleshooting
 

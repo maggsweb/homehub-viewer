@@ -10,11 +10,6 @@ function el(tag, props = {}, ...kids) {
   e.append(...kids.flat().filter((k) => k != null && k !== ''));
   return e;
 }
-const bytes = (n) => {
-  if (!n) return '0';
-  const u = ['B', 'KB', 'MB', 'GB', 'TB'], i = Math.min(4, Math.floor(Math.log10(n) / 3)), v = n / 1000 ** i;
-  return `${v.toFixed(i < 2 || v >= 100 ? 0 : 1)} ${u[i]}`;
-};
 // Network speeds are shown in bits per second, like broadband speeds.
 const speed = (b) => { const v = b * 8; return v >= 1e6 ? `${(v / 1e6).toFixed(v >= 1e8 ? 0 : 1)} Mb/s` : `${Math.round(v / 1e3)} kb/s`; };
 // Below this speed (idleBelowKbps in config.json, in bytes per second here) a device counts as idle.
@@ -37,7 +32,7 @@ const api = async (url, body) => {
   return r.json();
 };
 
-let state = { hub: {}, devices: [] }, log = {}, logFetched = 0, net = null, netFetched = 0, usage = [], view = 'now', editing = null;
+let state = { hub: {}, devices: [] }, log = {}, logFetched = 0, view = 'now', editing = null;
 const byMac = (mac) => state.devices.find((d) => d.mac === mac);
 
 async function refresh() {
@@ -45,11 +40,12 @@ async function refresh() {
     state = await api('/api/state');
     // The hub log only changes every logMinutes, so History is fetched once a minute at most.
     if (view === 'history' && Date.now() - logFetched > 60_000) { log = await api('/api/history'); logFetched = Date.now(); }
-    // Health history is fetched every 30 seconds at most; the live figures come with the state.
-    if (view === 'network' && Date.now() - netFetched > 30_000) { net = await api(`/api/health?days=${$('nperiod').value}`); netFetched = Date.now(); }
-    if (view === 'usage') usage = await api(`/api/usage?from=${range().from}`);
     render();
   } catch (e) {
+    // No answer from the dashboard: hide what the last answer showed, rather than leave it looking current.
+    state = { ...state, hub: { ok: false, stopped: true }, health: null };
+    countdown();
+    if (view !== 'history') { hubDown(view); if (view === 'network') renderNetwork(); }
     $('hub').className = 'bad'; $('hub').textContent = e.stopped ?? 'The dashboard has stopped. Run start.cmd to restart it.';
   }
 }
@@ -57,7 +53,7 @@ async function refresh() {
 function render() {
   const h = state.hub;
   $('hub').className = h.ok ? '' : 'bad';
-  $('hub').textContent = h.ok ? `Updated ${new Date(h.at).toLocaleTimeString('en-GB')}` : h.at ? `Can't reach the hub since ${when(h.at)}` : 'Connecting to the hub…';
+  $('hub').textContent = h.ok ? `Updated ${new Date(h.at).toLocaleTimeString('en-GB')}` : h.at ? `Can't reach the hub since ${when(h.at)}` : h.failed ? "Can't reach the hub" : 'Connecting to the hub…';
   $('hub').title = h.error ?? '';
   const focus = document.activeElement?.dataset?.focus;
   // Padlock on the History tab: open while the hub password is held, closed otherwise.
@@ -66,7 +62,8 @@ function render() {
   $('hicon').title = open ? 'Unlocked: the hub password is entered' : 'Locked: enter the hub password on this tab to fetch new events';
   $('hicon').setAttribute('aria-label', open ? '(unlocked)' : '(locked)');
   renderAlerts();
-  ({ now: renderNow, history: renderHistory, network: renderNetwork, usage: renderUsage })[view]();
+  countdown();
+  ({ now: renderNow, history: renderHistory, network: renderNetwork })[view]();
   if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -91,17 +88,29 @@ function renderAlerts() {
 
 const matches = (d, q) => !q || [d.name, d.hubName, d.ip, d.mac, d.type].some((s) => s?.toLowerCase().includes(q));
 const sorts = {
-  name: (a, b) => a.name.localeCompare(b.name), usage: (a, b) => b.rx + b.tx - a.rx - a.tx,
+  name: (a, b) => a.name.localeCompare(b.name),
   signal: (a, b) => (a.signal ?? 0) - (b.signal ?? 0),
   speed: (a, b) => (b.down ?? 0) + (b.up ?? 0) - (a.down ?? 0) - (a.up ?? 0),
 };
+// While the hub can't be read, the last reading is out of date, so the device views show nothing rather than old figures.
+function hubDown(view) {
+  const down = !state.hub.ok;
+  for (const e of $(view).children) e.hidden = e.classList.contains('hubdown') ? !down : down && !e.classList.contains('keep');
+  if (down) {
+    $(view).querySelector('.hubdown').textContent = state.hub.stopped ? 'Nothing to show: the dashboard isn’t running.'
+      : state.hub.at || state.hub.failed ? `Nothing to show: the dashboard can’t read the hub (${state.hub.error ?? 'no answer'}). It tries again every few seconds.`
+        : 'Connecting to the hub…';
+  }
+  return down;
+}
+
 function renderNow() {
+  if (hubDown('now')) return;
   const on = state.devices.filter((d) => d.online);
   const tile = (n, t) => el('div', { class: 'tile' }, el('b', {}, String(n)), el('span', {}, t));
   const busy = on.filter((d) => (d.down ?? 0) + (d.up ?? 0) >= ACTIVE()).length;
   $('tiles').replaceChildren(tile(on.length, 'devices online'),
-    tile(speed(on.reduce((s, d) => s + (d.down ?? 0), 0)), `downloading now · ${busy} active`),
-    tile(bytes(state.devices.reduce((s, d) => s + d.rx + d.tx, 0)), 'used today'));
+    tile(speed(on.reduce((s, d) => s + (d.down ?? 0), 0)), `downloading now · ${busy} active`));
 
   const q = $('search').value.trim().toLowerCase();
   const list = state.devices.filter((d) => matches(d, q) && COLUMNS.every((c) => !c.filter || !filters[c.key] || c.value(d) === filters[c.key]));
@@ -114,9 +123,7 @@ function renderNow() {
     el('td', {}, d.online ? d.via : ''),
     el('td', {}, d.online && d.signal != null ? [band(d.signal), el('small', {}, `${d.signal} dBm`)] : ''),
     el('td', { class: 'num' }, d.down == null ? '' : (d.down ?? 0) + (d.up ?? 0) < ACTIVE() ? el('span', { class: 'muted' }, 'Idle')
-      : [speed(d.down + d.up), el('small', {}, `↓ ${speed(d.down)}  ↑ ${speed(d.up)}`)]),
-    el('td', { class: 'num' }, d.usage === 'ok' || d.rx + d.tx ? [bytes(d.rx + d.tx), el('small', {}, `↓ ${bytes(d.rx)}  ↑ ${bytes(d.tx)}`)]
-      : el('span', { class: 'muted' }, d.usage === 'faulty' ? 'Hub figure faulty' : 'Not reported')));
+      : [speed(d.down + d.up), el('small', {}, `↓ ${speed(d.down)}  ↑ ${speed(d.up)}`)]));
   $('groups').replaceChildren(el('div', { class: 'card group' },
     el('table', { class: 'devices' }, colgroup(),
       el('thead', { class: 'sr' }, el('tr', {}, COLUMNS.map((c) => el('th', {}, c.label)))),
@@ -131,14 +138,13 @@ function renderNow() {
 // Column headers with a filter menu. Built once, so the 5-second refresh never closes an open menu.
 const band = (s) => s >= -60 ? 'Strong' : s >= -70 ? 'Good' : s >= -78 ? 'Fair' : 'Weak';
 const COLUMNS = [
-  { label: 'Device', width: '23%' },
+  { label: 'Device', width: '30%' },
   { label: 'Watching', key: 'watch', width: '8%', filter: ['Watching', 'Not watching'], value: (d) => (d.status === 'watch' ? 'Watching' : 'Not watching') },
   { label: 'Status', key: 'status', width: '10%', filter: ['Online', 'Offline'], value: (d) => (d.online ? 'Online' : 'Offline'), initial: 'Online' },
   { label: 'Connection', key: 'link', width: '11%', filter: ['5 GHz', '2.4 GHz', 'Cable', 'Unknown'], value: (d) => (d.online ? d.link || 'Unknown' : '') },
   { label: 'Via', key: 'via', width: '8%', filter: ['Hub', 'Disc'], value: (d) => (d.online ? d.via : '') },
   { label: 'Signal', key: 'signal', width: '11%', filter: ['Strong', 'Good', 'Fair', 'Weak'], value: (d) => (d.online && d.signal != null ? band(d.signal) : '') },
-  { label: 'Speed now', key: 'speed', width: '14%', num: true, filter: ['Active', 'Idle'], value: (d) => (d.down == null ? '' : (d.down ?? 0) + (d.up ?? 0) >= ACTIVE() ? 'Active' : 'Idle') },
-  { label: 'Data today', width: '15%', num: true },
+  { label: 'Speed now', key: 'speed', width: '22%', num: true, filter: ['Active', 'Idle'], value: (d) => (d.down == null ? '' : (d.down ?? 0) + (d.up ?? 0) >= ACTIVE() ? 'Active' : 'Idle') },
 ];
 // Filter choices are kept in this browser. Storage can be blocked, so it is optional.
 const saved = (() => { try { return JSON.parse(localStorage.getItem('filters')) ?? {}; } catch { return {}; } })();
@@ -256,103 +262,17 @@ function renderHistory() {
     `Show older (${rows.length - shown.length} more)`)) : '');
 }
 
-function range() {
-  const n = new Date(), p = $('period').value, at = (y, m, d) => new Date(y, m, d), [y, m, d] = [n.getFullYear(), n.getMonth(), n.getDate()];
-  const [from, to] = p === 'today' ? [n, n] : p === 'month' ? [at(y, m, 1), n] : p === 'lastmonth' ? [at(y, m - 1, 1), at(y, m, 0)] : [at(y, m, d - p + 1), n];
-  return { start: from, from: key(from), to: key(to) };
-}
-
-function renderUsage() {
-  const sel = $('who'), cur = sel.value;
-  const devs = [...state.devices].sort(sorts.name);
-  const sig = JSON.stringify(devs.map((d) => [d.mac, d.name]));
-  if (sel.dataset.sig !== sig) {   // only rebuild on change, so an open menu isn't closed
-    sel.dataset.sig = sig;
-    sel.replaceChildren(el('option', { value: '' }, 'Everything'),
-      ...devs.map((d) => el('option', { value: d.mac }, d.name)));
-    sel.value = cur; if (sel.selectedIndex < 0) sel.value = '';
-  }
-  const w = sel.value, r = range();
-  const rows = usage.map((u) => ({ ...u, d: byMac(u.mac) })).filter((u) => u.d && u.day >= r.from && u.day <= r.to
-    && (!w || u.mac === w));
-  const sum = (f) => { const m = new Map(); for (const u of rows) { const k = f(u), t = m.get(k) ?? { rx: 0, tx: 0 }; t.rx += u.rx; t.tx += u.tx; m.set(k, t); } return m; };
-  const tot = (t) => t ? t.rx + t.tx : 0;
-
-  const daily = sum((u) => u.day), days = [];
-  for (const d = new Date(r.start); key(d) <= r.to; d.setDate(d.getDate() + 1)) days.push(new Date(d));
-  const max = Math.max(1, ...days.map((d) => tot(daily.get(key(d))))), step = Math.ceil(days.length / 10);
-  $('charttitle').textContent = `Data per day: ${bytes(rows.reduce((s, u) => s + u.rx + u.tx, 0))} in total`;
-  $('chart').replaceChildren(...days.map((d, i) => {
-    const t = daily.get(key(d)), text = `${dayName(d)}\n${bytes(tot(t))} (↓ ${bytes(t?.rx)}  ↑ ${bytes(t?.tx)})`;
-    const show = (e) => { const b = e.currentTarget.getBoundingClientRect(); $('tip').textContent = text; $('tip').hidden = false;
-      $('tip').style.left = `${Math.max(8, Math.min(innerWidth - $('tip').offsetWidth - 8, b.left + b.width / 2 - $('tip').offsetWidth / 2))}px`; $('tip').style.top = `${b.top - 12}px`; };
-    const hide = () => { $('tip').hidden = true; };
-    return el('div', { class: 'col', tabindex: 0, role: 'img', 'aria-label': text, 'data-focus': `c${key(d)}`, onmouseenter: show, onfocus: show, onmouseleave: hide, onblur: hide },
-      tot(t) ? el('i', { style: `height:${Math.max(2, tot(t) / max * 150)}px` }) : '', el('span', {}, i % step ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })));
-  }));
-  const table = (title, m, name) => el('div', { class: 'card' }, el('h2', {}, title), m.size ? el('table', {},
-    el('thead', {}, el('tr', {}, el('th', {}, ''), el('th', { class: 'num' }, 'Download'), el('th', { class: 'num' }, 'Upload'), el('th', { class: 'num' }, 'Total'))),
-    el('tbody', {}, [...m].sort((a, b) => tot(b[1]) - tot(a[1])).map(([k, t]) => el('tr', {}, el('td', {}, name(k)), el('td', { class: 'num' }, bytes(t.rx)), el('td', { class: 'num' }, bytes(t.tx)), el('td', { class: 'num' }, el('b', {}, bytes(tot(t)))))))) : el('p', { class: 'empty' }, 'No usage recorded yet.'));
-  $('usagetables').replaceChildren(table('By device', sum((u) => u.mac), (k) => byMac(k).name));
-  const bad = state.devices.filter((d) => d.usage === 'faulty').map((d) => d.name);
-  $('usagenote').textContent = `${state.started ? `Counted since ${when(state.started)}. ` : ''}${bad.length ? `The hub's totals are faulty for: ${bad.join(', ')}. Their data isn't counted.` : ''}`;
-}
-
-// Network tab: internet health measured from this PC, where devices connect, and a tidy-up list.
-const dur = (ms) => {
-  const m = Math.round(ms / 60_000);
-  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))} s`;
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
-};
+// Network tab: live response times, where devices connect, and a tidy-up list.
 const ms = (v) => (v == null ? '–' : `${v < 10 ? v.toFixed(1) : Math.round(v)} ms`);
-// Hover or focus a chart bar to see its figures.
-const tipFor = (text) => {
-  const show = (e) => { const b = e.currentTarget.getBoundingClientRect(); $('tip').textContent = text; $('tip').hidden = false;
-    $('tip').style.left = `${Math.max(8, Math.min(innerWidth - $('tip').offsetWidth - 8, b.left + b.width / 2 - $('tip').offsetWidth / 2))}px`; $('tip').style.top = `${b.top - 12}px`; };
-  const hide = () => { $('tip').hidden = true; };
-  return { onmouseenter: show, onfocus: show, onmouseleave: hide, onblur: hide };
-};
-try { const p = localStorage.getItem('networkDays'); if (['1', '7', '30'].includes(p)) $('nperiod').value = p; } catch { /* optional */ }
-$('nperiod').onchange = () => { try { localStorage.setItem('networkDays', $('nperiod').value); } catch { /* optional */ } netFetched = 0; refresh(); };
 
 function renderNetwork() {
-  const h = net ?? {}, s = h.summary ?? {}, live = state.health;
+  const live = state.health;
   const tile = (big, small, cls = '') => el('div', { class: `tile ${cls}` }, el('b', {}, big), el('span', {}, small));
-  const netNow = !live ? tile('…', 'Checking the internet') : live.net == null
+  $('ntiles').replaceChildren(!live ? tile('…', 'Checking the internet') : live.net == null
     ? tile(live.hub == null ? 'No network' : 'Down', live.hub == null ? 'This PC can’t reach the hub' : 'The hub is up, but the internet isn’t answering', 'badtile')
-    : tile(ms(live.net), 'internet response now');
-  const period = { 1: 'in the last 24 hours', 7: 'in the last 7 days', 30: 'in the last 30 days' }[$('nperiod').value];
-  $('ntiles').replaceChildren(netNow,
-    tile(live ? ms(live.hub) : '…', 'hub response now'),
-    tile(s.upPct == null ? '–' : `${s.upPct >= 99.95 ? '100' : s.upPct.toFixed(s.upPct >= 99 ? 2 : 1)}%`, `internet reachable ${period}`),
-    tile(String(s.problems ?? 0), s.problems ? `dropouts ${period}, ${dur(s.downtime)} in total` : `dropouts ${period}`, s.problems ? 'warntile' : ''));
-
-  // Chart: average internet response per bar; red where checks failed, nothing where it wasn't measured.
-  const chart = h.chart ?? [], vals = chart.map((b) => b.net).filter((v) => v != null).sort((a, b) => a - b);
-  const top = Math.max(20, (vals[Math.floor(vals.length * 0.98)] ?? 20) * 1.15);
-  const span = { 1: 3 * 3_600_000, 7: 864e5, 30: 5 * 864e5 }[$('nperiod').value];
-  const fmt = (t) => ($('nperiod').value === '1' ? time(t) : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
-  $('ncharttitle').textContent = `Internet response time${s.netAvg != null ? `: ${ms(s.netAvg)} on average, ${ms(s.netP95)} at the slowest 5%` : ''}`;
-  $('nchart').replaceChildren(...chart.map((b) => {
-    const label = b.t % span < h.size ? fmt(b.t) : '';
-    const text = !b.n ? `${longDate(b.t)}\nNot measured: this PC or the dashboard was off`
-      : `${longDate(b.t)} to ${time(b.t + h.size)}\nInternet ${ms(b.net)} · hub ${ms(b.hub)}${b.netFail ? `\n${b.netFail} of ${b.n} checks got no answer` : ''}`;
-    const bar = !b.n ? el('i', { class: 'none' }) : b.net == null ? el('i', { class: 'fail', style: 'height:150px' })
-      : el('i', { class: b.netFail ? 'fail' : '', style: `height:${Math.max(2, Math.min(1, b.net / top) * 150)}px` });
-    return el('div', { class: 'col', tabindex: 0, role: 'img', 'aria-label': text, ...tipFor(text) }, bar, el('span', {}, label));
-  }));
-
-  const what = { internet: 'Broadband down', hub: 'Couldn’t reach the hub', off: 'Not measured' };
-  const why = { internet: 'The hub answered, but the internet didn’t', hub: 'This PC lost its connection to the hub, or the hub was restarting',
-    off: 'This PC or the dashboard was off' };
-  const evs = (h.events ?? []);
-  $('nevents').replaceChildren(evs.length ? el('table', {}, el('thead', {}, el('tr', {}, ['When', 'How long', 'What', ''].map((t) => el('th', {}, t)))),
-    el('tbody', {}, evs.map((e) => el('tr', { class: e.kind === 'off' ? 'off' : '' },
-      el('td', {}, longDate(e.start)), el('td', {}, `${dur(e.end - e.start)}${e.open ? (e.kind === 'off' ? ' so far' : '+') : ''}`),
-      el('td', {}, e.kind === 'off' ? what.off : el('b', {}, what[e.kind])), el('td', { class: 'muted' }, why[e.kind])))))
-    : el('p', { class: 'empty' }, h.chart ? `No dropouts ${period}.` : 'Loading…'));
-  $('nnote').textContent = `Checked from this PC every 15 seconds while the dashboard runs, by timing a connection to the hub and to two public servers (Cloudflare and Google). `
-    + `Times this PC was off aren’t dropouts. The hub’s own record of broadband drops is on History.`;
+    : tile(ms(live.net), 'internet response now'),
+  tile(live ? ms(live.hub) : '…', 'hub response now'));
+  if (hubDown('network')) return;
 
   // Where devices connect: online devices by Hub or Disc and by band.
   const on = state.devices.filter((d) => d.online && d.type !== 'BT Wi-Fi equipment');
@@ -430,20 +350,42 @@ const lockHistory = () => {
 $('hlock').onclick = async () => { lockHistory(); log.log = { ...log.log, unlocked: false }; logFetched = 0; render(); };
 
 function show(v) {
-  view = ['now', 'history', 'network', 'usage'].includes(v) ? v : 'now';
+  view = ['now', 'history', 'network'].includes(v) ? v : 'now';
   for (const b of document.querySelectorAll('nav button')) b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  for (const s of ['now', 'history', 'network', 'usage']) $(s).hidden = s !== view;
-  $('tip').hidden = true; logFetched = 0; refresh();
+  for (const s of ['now', 'history', 'network']) $(s).hidden = s !== view;
+  logFetched = 0; refresh();
 }
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => { location.hash = b.dataset.view; };
 addEventListener('hashchange', () => show(location.hash.slice(1)));
 $('search').oninput = $('sort').onchange = render;
 $('hsearch').oninput = () => { historyShown = 300; render(); };
-$('who').onchange = render;
-$('period').onchange = refresh;
 show(location.hash.slice(1));
-// Re-reads every refreshSeconds (config.json). Until the dashboard first answers with its settings, it retries every 5 seconds.
+// The underline under "Updated …" fills once per hub reading: from that reading's time to when
+// the next one is due (pollSeconds). It's hidden while the hub can't be read. The width is worked
+// out from the clock, so it is right even after the window has been minimised.
+function countdown() {
+  const h = state.hub, secs = state.settings?.pollSeconds, bar = $('countdown');
+  bar.hidden = !h.ok || !secs;
+  if (bar.hidden) return;
+  const part = Math.min(1, Math.max(0, (Date.now() - h.at) / (secs * 1000)));
+  const fill = bar.firstElementChild;
+  // Jumps straight back to empty for a new reading, rather than sliding back.
+  fill.style.transition = part < 0.1 ? 'none' : '';
+  fill.style.width = `${part * 100}%`;
+  bar.title = `The hub is read every ${secs} seconds`;
+}
+setInterval(countdown, 250);
+
+// Re-reads every refreshSeconds (config.json), and sooner when the next hub reading is due, so a new
+// reading shows as soon as the underline fills. Until the dashboard first answers, it retries every 5 seconds.
 let timer = null;
-const tick = async () => { await refresh(); clearTimeout(timer); timer = setTimeout(tick, (state.settings?.refreshSeconds ?? 5) * 1000); };
+async function tick() {
+  await refresh();
+  const s = state.settings, due = state.hub.ok && s ? state.hub.at + s.pollSeconds * 1000 : null;
+  let wait = (s?.refreshSeconds ?? 5) * 1000;
+  if (due && due - Date.now() < wait) wait = Math.max(due - Date.now() + 300, 1000);
+  clearTimeout(timer);
+  timer = setTimeout(tick, wait);
+}
 timer = setTimeout(tick, 5000);
 addEventListener('bridgeready', refresh);   // the desktop app's dashboard has just started
