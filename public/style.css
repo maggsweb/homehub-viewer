@@ -63,6 +63,11 @@ tr.hubev td { background: light-dark(#f7f8fa, #1a1e22); } tr.gap td { background
 .tile.traffic svg { display: block; width: 100%; height: 36px; margin: 10px 0 4px; border-bottom: 1px solid var(--line); }
 .tile.traffic rect { fill: var(--accent); opacity: .75; } .tile.traffic rect:hover { opacity: 1; }
 .tile.traffic small { font-size: 12px; }
+#plist { display: grid; gap: 16px; margin: 16px 0; }
+.ports { padding: 14px 0 6px; overflow-x: auto; } .ports h2 { padding: 0 16px; }
+.ports table { table-layout: fixed; } .ports th:nth-child(1) { width: 40%; } .ports th:nth-child(4) { width: 12%; }
+.tag { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); }
+.tag.static { border-color: var(--accent); color: var(--accent); } .tag.reserved { border-color: var(--muted); }
 .tile.badtile { border-color: var(--bad); } .tile.badtile b { color: var(--bad); }
 #nmesh, #ntidy { padding: 14px 0 6px; } #nmesh h2, #ntidy h2, #ntidy h3 { padding: 0 16px; } #ntidy h3 { font-size: 14px; margin: 14px 0 4px; }
 .pad { padding: 4px 16px 8px; margin: 0; }

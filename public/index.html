@@ -14,7 +14,7 @@
 <header>
   <h1>Home network</h1>
   <nav aria-label="Views">
-    <button data-view="now">Now</button><button data-view="history">History <span id="hicon" class="lockicon"></span></button><button data-view="network">Network</button>
+    <button data-view="now">Now</button><button data-view="history">History <span id="hicon" class="lockicon"></span></button><button data-view="ports">Ports</button><button data-view="network">Network</button>
   </nav>
   <div class="status"><p id="hub" role="status"></p><span id="countdown" aria-hidden="true"><i></i></span></div>
 </header>
@@ -49,6 +49,12 @@
       <div class="card group"><table class="devices" id="hfilters"></table></div>
       <div id="log"></div>
     </div>
+  </section>
+  <section id="ports" hidden>
+    <div id="ptiles" class="tiles"></div>
+    <p class="muted">Where each online device is connected, and how it got its IP address. <b>Dynamic</b>: the hub handed it out, for the lease time shown. <b>Reserved</b>: the hub handed it out and always gives this device the same one (it’s on the hub’s reserved list). <b>Static</b>: the device set its own, so it has no lease from the hub. The hub only reports which Ethernet socket a device is on, so empty sockets and link speeds aren’t shown.</p>
+    <div class="card empty hubdown" role="status" hidden></div>
+    <div id="plist"></div>
   </section>
   <section id="network" hidden>
     <div id="ntiles" class="tiles keep"></div>

@@ -63,7 +63,7 @@ function render() {
   $('hicon').setAttribute('aria-label', open ? '(unlocked)' : '(locked)');
   renderAlerts();
   countdown();
-  ({ now: renderNow, history: renderHistory, network: renderNetwork })[view]();
+  ({ now: renderNow, history: renderHistory, ports: renderPorts, network: renderNetwork })[view]();
   if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -338,6 +338,36 @@ function renderNetwork() {
     el('p', { class: 'muted pad' }, 'Click a device to rename it, set its type or change its alerts. The hub keeps its own list, so devices can’t be removed from here.'));
 }
 
+// Ports tab: what is plugged into or connected to each Hub and Disc socket or Wi-Fi band, and how
+// each device got its address. Only what the hub publishes without a login: it doesn't list empty
+// sockets, or link speeds.
+const hours = (s) => (s == null ? '' : s % 3600 === 0 ? `${s / 3600} h` : `${(s / 3600).toFixed(1)} h`);
+function renderPorts() {
+  if (hubDown('ports')) return;
+  const on = state.devices.filter((d) => d.online);
+  const where = (d) => {
+    if (d.type === 'BT Wi-Fi equipment') return 'BT Wi-Fi Discs';
+    if (d.port) return `Hub · Ethernet socket ${d.port}`;
+    if (!d.via || !d.link) return 'Not reported by the hub';
+    return `${d.via} · ${d.link === 'Cable' ? 'Ethernet' : `${d.link} Wi-Fi`}`;
+  };
+  const order = (k) => [/^Hub · Ethernet socket/, /^Hub · Ethernet$/, /^Hub · 5/, /^Hub · 2/, /^Disc · Ethernet/, /^Disc · 5/, /^Disc · 2/, /^BT/, /^Not/].findIndex((r) => r.test(k));
+  const groups = Map.groupBy(on.sort(sorts.name), where);
+  const keys = [...groups.keys()].sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  const count = (a) => on.filter((d) => d.address === a).length;
+  const tile = (n, t) => el('div', { class: 'tile' }, el('b', {}, String(n)), el('span', {}, t));
+  $('ptiles').replaceChildren(tile(on.filter((d) => d.link === 'Cable' || d.port).length, 'wired'),
+    tile(count('Dynamic'), 'dynamic addresses'), tile(count('Reserved'), 'reserved addresses'), tile(count('Static'), 'static addresses'));
+  $('plist').replaceChildren(...keys.map((k) => el('div', { class: 'card ports' },
+    el('h2', {}, k, el('span', { class: 'muted' }, ` (${groups.get(k).length})`)),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Device', 'IP address', 'Address', 'Lease'].map((t, i) => el('th', { class: i === 3 ? 'num' : '' }, t)))),
+      el('tbody', {}, groups.get(k).map((d) => el('tr', { class: 'click', onclick: () => openEdit(d.mac) },
+        el('td', {}, el('button', { class: 'linkish' }, d.name), el('small', {}, d.type)),
+        el('td', {}, d.ip || el('span', { class: 'muted' }, 'none')),
+        el('td', {}, d.address ? el('span', { class: `tag ${d.address.toLowerCase()}` }, d.address) : el('span', { class: 'muted' }, 'unknown')),
+        el('td', { class: 'num muted' }, hours(d.leaseSeconds)))))))));
+}
+
 // Suggestions for the Type field, alongside every type already in use.
 const TYPES = ['Smartphone', 'Tablet', 'Laptop', 'PC', 'TV', 'Smart speaker', 'Camera', 'Games console', 'Printer', 'Smart plug', 'Streaming stick', 'Watch', 'Server', 'Powerline'];
 
@@ -383,9 +413,9 @@ const lockHistory = () => {
 $('hlock').onclick = async () => { lockHistory(); log.log = { ...log.log, unlocked: false }; logFetched = 0; render(); };
 
 function show(v) {
-  view = ['now', 'history', 'network'].includes(v) ? v : 'now';
+  view = ['now', 'history', 'ports', 'network'].includes(v) ? v : 'now';
   for (const b of document.querySelectorAll('nav button')) b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  for (const s of ['now', 'history', 'network']) $(s).hidden = s !== view;
+  for (const s of ['now', 'history', 'ports', 'network']) $(s).hidden = s !== view;
   logFetched = 0; refresh();
 }
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => { location.hash = b.dataset.view; };
