@@ -17,7 +17,8 @@ const bytes = (n) => {
 };
 // Network speeds are shown in bits per second, like broadband speeds.
 const speed = (b) => { const v = b * 8; return v >= 1e6 ? `${(v / 1e6).toFixed(v >= 1e8 ? 0 : 1)} Mb/s` : `${Math.round(v / 1e3)} kb/s`; };
-const ACTIVE = 12_500;   // 100 kb/s: below this a device counts as idle
+// Below this speed (idleBelowKbps in config.json, in bytes per second here) a device counts as idle.
+const ACTIVE = () => (state.settings?.idleBelowKbps ?? 0) * 125;
 const time = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dayName = (t) => {
@@ -27,7 +28,10 @@ const dayName = (t) => {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 };
 const when = (t) => !t ? 'Unknown' : dayName(t) === 'Today' ? time(t) : `${dayName(t)} ${time(t)}`;
+// In the desktop app, desktop.js sets window.transport, which passes requests to bridge.js instead.
 const api = async (url, body) => {
+  const t = await window.transport;
+  if (t) return t(url, body);
   const r = await fetch(url, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `Error ${r.status}`);
   return r.json();
@@ -39,14 +43,14 @@ const byMac = (mac) => state.devices.find((d) => d.mac === mac);
 async function refresh() {
   try {
     state = await api('/api/state');
-    // The hub log only changes every 10 minutes, so History is fetched once a minute at most.
+    // The hub log only changes every logMinutes, so History is fetched once a minute at most.
     if (view === 'history' && Date.now() - logFetched > 60_000) { log = await api('/api/history'); logFetched = Date.now(); }
     // Health history is fetched every 30 seconds at most; the live figures come with the state.
     if (view === 'network' && Date.now() - netFetched > 30_000) { net = await api(`/api/health?days=${$('nperiod').value}`); netFetched = Date.now(); }
     if (view === 'usage') usage = await api(`/api/usage?from=${range().from}`);
     render();
-  } catch {
-    $('hub').className = 'bad'; $('hub').textContent = 'The dashboard has stopped. Run start.cmd to restart it.';
+  } catch (e) {
+    $('hub').className = 'bad'; $('hub').textContent = e.stopped ?? 'The dashboard has stopped. Run start.cmd to restart it.';
   }
 }
 
@@ -94,7 +98,7 @@ const sorts = {
 function renderNow() {
   const on = state.devices.filter((d) => d.online);
   const tile = (n, t) => el('div', { class: 'tile' }, el('b', {}, String(n)), el('span', {}, t));
-  const busy = on.filter((d) => (d.down ?? 0) + (d.up ?? 0) >= ACTIVE).length;
+  const busy = on.filter((d) => (d.down ?? 0) + (d.up ?? 0) >= ACTIVE()).length;
   $('tiles').replaceChildren(tile(on.length, 'devices online'),
     tile(speed(on.reduce((s, d) => s + (d.down ?? 0), 0)), `downloading now · ${busy} active`),
     tile(bytes(state.devices.reduce((s, d) => s + d.rx + d.tx, 0)), 'used today'));
@@ -109,7 +113,7 @@ function renderNow() {
     el('td', {}, d.online ? d.link || 'Unknown' : ''),
     el('td', {}, d.online ? d.via : ''),
     el('td', {}, d.online && d.signal != null ? [band(d.signal), el('small', {}, `${d.signal} dBm`)] : ''),
-    el('td', { class: 'num' }, d.down == null ? '' : (d.down ?? 0) + (d.up ?? 0) < ACTIVE ? el('span', { class: 'muted' }, 'Idle')
+    el('td', { class: 'num' }, d.down == null ? '' : (d.down ?? 0) + (d.up ?? 0) < ACTIVE() ? el('span', { class: 'muted' }, 'Idle')
       : [speed(d.down + d.up), el('small', {}, `↓ ${speed(d.down)}  ↑ ${speed(d.up)}`)]),
     el('td', { class: 'num' }, d.usage === 'ok' || d.rx + d.tx ? [bytes(d.rx + d.tx), el('small', {}, `↓ ${bytes(d.rx)}  ↑ ${bytes(d.tx)}`)]
       : el('span', { class: 'muted' }, d.usage === 'faulty' ? 'Hub figure faulty' : 'Not reported')));
@@ -133,7 +137,7 @@ const COLUMNS = [
   { label: 'Connection', key: 'link', width: '11%', filter: ['5 GHz', '2.4 GHz', 'Cable', 'Unknown'], value: (d) => (d.online ? d.link || 'Unknown' : '') },
   { label: 'Via', key: 'via', width: '8%', filter: ['Hub', 'Disc'], value: (d) => (d.online ? d.via : '') },
   { label: 'Signal', key: 'signal', width: '11%', filter: ['Strong', 'Good', 'Fair', 'Weak'], value: (d) => (d.online && d.signal != null ? band(d.signal) : '') },
-  { label: 'Speed now', key: 'speed', width: '14%', num: true, filter: ['Active', 'Idle'], value: (d) => (d.down == null ? '' : (d.down ?? 0) + (d.up ?? 0) >= ACTIVE ? 'Active' : 'Idle') },
+  { label: 'Speed now', key: 'speed', width: '14%', num: true, filter: ['Active', 'Idle'], value: (d) => (d.down == null ? '' : (d.down ?? 0) + (d.up ?? 0) >= ACTIVE() ? 'Active' : 'Idle') },
   { label: 'Data today', width: '15%', num: true },
 ];
 // Filter choices are kept in this browser. Storage can be blocked, so it is optional.
@@ -206,7 +210,7 @@ function renderHistory() {
   $('hunlock').hidden = !!st.unlocked;
   $('hlock').hidden = !st.unlocked;
   $('hstatus').className = st.unlocked || st.state !== 'error' ? 'muted' : 'error';
-  $('hstatus').textContent = st.unlocked ? `Read from the hub's log at ${time(st.at)}. Refreshes every 10 minutes; logs out after 10 minutes away from History.`
+  $('hstatus').textContent = st.unlocked ? `Read from the hub's log at ${time(st.at)}. Refreshes every ${state.settings?.logMinutes} minutes; logs out after ${state.settings?.logForgetMinutes} minutes away from History.`
     : st.state === 'error' && !$('hunlockerr').textContent ? st.message
       : `Showing saved history${st.at ? `, last read from the hub at ${time(st.at)}` : ''}. Enter the password to fetch anything newer.`;
   const items = log.items ?? [];
@@ -407,7 +411,7 @@ $('eform').onsubmit = async (e) => {
   } catch (err) { $('eerror').textContent = `Not saved: ${err.message}`; }
 };
 
-// The password lives only in the dashboard's memory: until Log out, or 10 minutes after History was last open.
+// The password lives only in the dashboard's memory: until Log out, or logForgetMinutes after History was last open.
 $('hunlock').onsubmit = async (e) => {
   e.preventDefault();
   $('hunlockerr').textContent = ''; $('hgo').disabled = true; $('hgo').textContent = 'Updating…';
@@ -419,7 +423,10 @@ $('hunlock').onsubmit = async (e) => {
     $('hpass').select();
   } finally { $('hgo').disabled = false; $('hgo').textContent = 'Update Logs'; }
 };
-const lockHistory = () => { try { navigator.sendBeacon('/api/history/lock'); } catch { /* the server forgets it anyway */ } };
+const lockHistory = () => {
+  if (window.transport) return api('/api/history/lock', {}).catch(() => { /* the dashboard forgets it anyway */ });
+  try { navigator.sendBeacon('/api/history/lock'); } catch { /* the server forgets it anyway */ }
+};
 $('hlock').onclick = async () => { lockHistory(); log.log = { ...log.log, unlocked: false }; logFetched = 0; render(); };
 
 function show(v) {
@@ -435,4 +442,8 @@ $('hsearch').oninput = () => { historyShown = 300; render(); };
 $('who').onchange = render;
 $('period').onchange = refresh;
 show(location.hash.slice(1));
-setInterval(refresh, 5000);
+// Re-reads every refreshSeconds (config.json). Until the dashboard first answers with its settings, it retries every 5 seconds.
+let timer = null;
+const tick = async () => { await refresh(); clearTimeout(timer); timer = setTimeout(tick, (state.settings?.refreshSeconds ?? 5) * 1000); };
+timer = setTimeout(tick, 5000);
+addEventListener('bridgeready', refresh);   // the desktop app's dashboard has just started

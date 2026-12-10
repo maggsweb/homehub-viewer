@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home network</title>
+<meta name="claude:search" content="A home network dashboard for a BT Smart Hub 2: which devices are online, their signal and speed, the hub's event history, internet dropouts and data usage per device. It runs as a desktop app that reads the hub on this computer's network. Tabs for Now, History, Network and Usage, with filterable device tables and bar charts.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<!-- Used only when this page is installed as a desktop app from Claude: it runs bridge.js, so it needs full access. -->
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "menu-bar"]}</script>
 </head>
 <body>
 <header>
@@ -16,6 +19,7 @@
   <p id="hub" role="status"></p>
 </header>
 <main>
+  <div id="appcard" class="card unlock" hidden></div>
   <div id="alerts" role="alert"></div>
   <section id="now">
     <div id="tiles" class="tiles"></div>
@@ -82,6 +86,7 @@
   </form>
 </dialog>
 <div id="tip" hidden></div>
+<script type="module" src="desktop.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

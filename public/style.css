@@ -3,6 +3,7 @@
   --muted: light-dark(#5b6670, #9aa5ae); --line: light-dark(#e1e5e8, #30363c); --accent: light-dark(#2a6fc9, #5b9bea);
   --hover: light-dark(#f0f4f9, #252b31); --warn: light-dark(#fff4d6, #3b3013); --warnline: light-dark(#e0b23c, #8f6f1c);
   --good: light-dark(#1b8a4b, #4cc282); --bad: light-dark(#b8322a, #f08078); }
+:root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }

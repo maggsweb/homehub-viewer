@@ -1,6 +1,16 @@
 {
   "hubHost": "192.168.1.1",
+  "hubPort": 443,
   "port": 4180,
   "pollSeconds": 15,
-  "notifications": true
+  "notifications": true,
+  "internetServers": ["1.1.1.1:443", "8.8.8.8:443"],
+  "checkTimeoutSeconds": 3,
+  "hubTimeoutSeconds": 10,
+  "hubLogTimeoutSeconds": 20,
+  "logMinutes": 10,
+  "logForgetMinutes": 10,
+  "refreshSeconds": 5,
+  "idleBelowKbps": 100,
+  "appTimeoutSeconds": 40
 }
