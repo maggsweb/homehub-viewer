@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home network</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Home network</h1>
+  <nav aria-label="Views">
+    <button data-view="now">Now</button><button data-view="history">History <span id="hicon" class="lockicon"></span></button><button data-view="network">Network</button><button data-view="usage">Usage</button>
+  </nav>
+  <p id="hub" role="status"></p>
+</header>
+<main>
+  <div id="alerts" role="alert"></div>
+  <section id="now">
+    <div id="tiles" class="tiles"></div>
+    <div class="bar">
+      <input id="search" type="search" placeholder="Search name, IP or address" aria-label="Search devices">
+      <label>Sort <select id="sort">
+        <option value="name">Name</option><option value="usage">Most data today</option>
+        <option value="signal">Weakest signal</option><option value="speed">Fastest now</option>
+      </select></label>
+    </div>
+    <div class="scroller">
+      <div class="card group"><table class="devices" id="filters"></table></div>
+      <div id="groups"></div>
+    </div>
+  </section>
+  <section id="history" hidden>
+    <form id="hunlock" class="card unlock" hidden>
+      <input type="text" name="username" value="admin" autocomplete="username" hidden>
+      <input id="hpass" type="password" placeholder="Hub admin password" aria-label="Hub admin password" autocomplete="current-password" required>
+      <button class="primary" id="hgo">Update Logs</button>
+      <p id="hunlockerr" class="error" role="alert"></p>
+    </form>
+    <div class="bar"><p id="hstatus" class="muted"></p><button id="hlock" hidden>Log out</button></div>
+    <div class="bar"><input id="hsearch" type="search" placeholder="Search name, IP or address" aria-label="Search history"></div>
+    <div class="scroller">
+      <div class="card group"><table class="devices" id="hfilters"></table></div>
+      <div id="log"></div>
+    </div>
+  </section>
+  <section id="network" hidden>
+    <div class="bar">
+      <label>Period <select id="nperiod"><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+    </div>
+    <div id="ntiles" class="tiles"></div>
+    <div class="card"><h2 id="ncharttitle"></h2><div id="nchart" class="chart thin"></div></div>
+    <div class="card group"><h2>Dropouts and gaps</h2><div id="nevents"></div></div>
+    <p class="muted" id="nnote"></p>
+    <div class="cols"><div class="card" id="nmesh"></div><div class="card" id="ntidy"></div></div>
+  </section>
+  <section id="usage" hidden>
+    <div class="bar">
+      <label>Period <select id="period">
+        <option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+        <option value="today">Today</option><option value="month">This month</option><option value="lastmonth">Last month</option>
+      </select></label>
+      <label>Show <select id="who"></select></label>
+    </div>
+    <div class="card"><h2 id="charttitle"></h2><div id="chart"></div></div>
+    <div id="usagetables" class="cols"></div>
+    <p class="muted" id="usagenote"></p>
+  </section>
+</main>
+<dialog id="edit" aria-labelledby="etitle">
+  <form method="dialog" id="eform">
+    <h2 id="etitle"></h2>
+    <dl id="efacts"></dl>
+    <label>Name <input id="elabel" maxlength="60" autocomplete="off"></label>
+    <label>Type <input id="etype" maxlength="40" list="types" autocomplete="off"></label>
+    <datalist id="types"></datalist>
+    <label>Same device as <select id="elink"></select></label>
+    <label>Alerts <select id="estatus"><option value="known">Known device</option><option value="watch">Watch: tell me when it joins</option></select></label>
+    <p id="eerror" class="error" role="alert"></p>
+    <div class="actions"><button type="button" id="ecancel">Cancel</button><button class="primary" type="submit">Save</button></div>
+  </form>
+</dialog>
+<div id="tip" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

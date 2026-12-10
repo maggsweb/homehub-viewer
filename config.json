@@ -1,0 +1,6 @@
+{
+  "hubHost": "192.168.1.1",
+  "port": 4180,
+  "pollSeconds": 15,
+  "notifications": true
+}
