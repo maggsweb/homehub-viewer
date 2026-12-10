@@ -33,11 +33,16 @@ const api = async (url, body) => {
 };
 
 let state = { hub: {}, devices: [] }, log = {}, logFetched = 0, view = 'now', editing = null;
-const byMac = (mac) => state.devices.find((d) => d.mac === mac);
+// Every device the dashboard knows, including ones removed from the hub: History still names them.
+let everyone = [];
+const byMac = (mac) => everyone.find((d) => d.mac === mac);
 
 async function refresh() {
   try {
     state = await api('/api/state');
+    // The lists only show devices the hub still lists.
+    everyone = state.devices;
+    state.devices = everyone.filter((d) => d.listed);
     // The hub log only changes every logMinutes, so History is fetched once a minute at most.
     if (view === 'history' && Date.now() - logFetched > 60_000) { log = await api('/api/history'); logFetched = Date.now(); }
     render();
