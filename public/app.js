@@ -104,13 +104,46 @@ function hubDown(view) {
   return down;
 }
 
+// A tile with a bar for each hub reading over the last trafficMinutes. The dashboard keeps these in
+// memory only, so the chart starts empty when it starts, and a reading it missed is a blank slot.
+const SVG = 'http://www.w3.org/2000/svg';
+function trafficTile(value, label, key) {
+  const box = el('div', { class: 'tile traffic' }, el('b', {}, value), el('span', {}, label));
+  const s = state.settings, list = state.traffic ?? [];
+  if (!s?.trafficMinutes || !list.length) return box;
+  const win = s.trafficMinutes * 60_000, slot = s.pollSeconds * 1000, end = state.hub.at;
+  const W = 300, H = 36, barW = Math.max(1, W * slot / win - 1);
+  // Scaled to the busiest reading, but never so far that an idle network fills the chart.
+  const peak = Math.max(...list.map((x) => x[key]));
+  const top = Math.max(peak, ACTIVE());
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const x of list) {
+    const h = Math.max(1, (x[key] / top) * H);
+    const r = document.createElementNS(SVG, 'rect');
+    for (const [k, v] of Object.entries({ x: W - ((end - x.t) / win) * W - barW, y: H - h, width: barW, height: h })) r.setAttribute(k, v);
+    r.append(Object.assign(document.createElementNS(SVG, 'title'), { textContent: `${new Date(x.t).toLocaleTimeString('en-GB')}  ${speed(x[key])}` }));
+    svg.append(r);
+  }
+  const since = end - list[0].t < win - slot * 1.5 ? `since ${new Date(list[0].t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : `last ${s.trafficMinutes} min`;
+  box.append(svg, el('small', { class: 'muted' }, `${since} · peak ${speed(peak)}`));
+  return box;
+}
+
 function renderNow() {
   if (hubDown('now')) return;
   const on = state.devices.filter((d) => d.online);
   const tile = (n, t) => el('div', { class: 'tile' }, el('b', {}, String(n)), el('span', {}, t));
   const busy = on.filter((d) => (d.down ?? 0) + (d.up ?? 0) >= ACTIVE()).length;
-  $('tiles').replaceChildren(tile(on.length, 'devices online'),
-    tile(speed(on.reduce((s, d) => s + (d.down ?? 0), 0)), `downloading now · ${busy} active`));
+  // Totals of every device's traffic through the hub, so they include traffic between devices at home.
+  // Speed needs two readings, so just after the dashboard starts there is nothing to show yet.
+  const measured = on.some((d) => d.down != null);
+  const total = (k) => (measured ? speed(on.reduce((s, d) => s + (d[k] ?? 0), 0)) : '…');
+  $('tiles').replaceChildren(tile(on.length, `devices online · ${busy} active`),
+    trafficTile(`↓ ${total('down')}`, 'download now', 'down'), trafficTile(`↑ ${total('up')}`, 'upload now', 'up'));
+  $('tiles').title = 'Averaged over the last minute, and updated with each hub reading';
 
   const q = $('search').value.trim().toLowerCase();
   const list = state.devices.filter((d) => matches(d, q) && COLUMNS.every((c) => !c.filter || !filters[c.key] || c.value(d) === filters[c.key]));

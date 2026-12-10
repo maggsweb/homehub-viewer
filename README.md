@@ -12,11 +12,30 @@ Double-click `start.cmd`, then use http://localhost:4180/ (the port is `port` in
 
 ## As a desktop app
 
-The same page is published as a Claude artifact that can be installed as a Windows app from the Claude desktop app, with its own window and a tray icon.
+The same page is published as a Claude artifact, which installs as a Windows app with its own window and a tray icon. It looks and works the same as the browser version.
 
-- On first run, click **Allow and start**: the app needs full access to run Node on this PC. Node.js must be installed.
-- The app runs `node bridge.js` from this folder and talks to it over stdin/stdout. If `start.cmd` is already running, the bridge passes requests on to it. Otherwise the bridge runs the dashboard itself, and http://localhost:4180/ works too while the app is open.
+### Setting it up
+
+You need:
+
+- Node.js installed, so `node` works in a command prompt.
+- This folder on the PC, with `config.json` filled in.
+- The Claude desktop app, signed in to the account that owns the artifact.
+
+Then:
+
+1. Open the artifact in the Claude desktop app: https://claude.ai/artifact/2P9XhjcP5ERoMtKcu5yYP9 (private to its owner). In an ordinary browser tab it only offers to install the app, because a web page can't run Node.
+2. Install it as an app when Claude offers to.
+3. On first run, click **Allow and start**. The app needs full access to run Node on this PC, and the menu bar for its tray icon.
+4. If the app asks where the folder is, enter this folder's full path (the one holding `bridge.js`). It only asks if the folder has moved since the app was last published. It remembers the answer.
+
+### Using it
+
+- Closing the window leaves the app in the tray. **Show Home network** opens it again.
+- The app runs `node bridge.js` from this folder and talks to it over stdin/stdout. If `start.cmd` is already running, the bridge passes requests on to it. Otherwise the bridge runs the dashboard itself, and http://localhost:4180/ works too while the app is open. Either way, only one process reads the hub.
 - Alerts for unknown and watched devices work only while the app or `start.cmd` is running.
+- After changing anything in `lib/` or `config.json`, restart whichever is running the dashboard: the `start.cmd` window if it's open, otherwise quit the app from the tray and open it again. A reload isn't enough, because the old code keeps running. Changes to `public/` need the app republishing (below).
+- If the dashboard the app was using goes away (say the `start.cmd` window is closed), the app restarts the bridge by itself. It shows an error only if Node keeps failing to start.
 
 ### Publishing the app
 
@@ -38,13 +57,14 @@ Everything is in `config.json`. Every setting is required: the dashboard stops a
 - `internetServers`: public `host:port` servers timed for the Network tab's live reading. The internet counts as down only if none answers.
 - `checkTimeoutSeconds`, `hubTimeoutSeconds`, `hubLogTimeoutSeconds`: how long to wait for an internet check, a hub reading and a hub log read.
 - `logMinutes`, `logForgetMinutes`: how often History re-reads the hub log, and how long after History was last open the password is forgotten.
-- `refreshSeconds`: how often the page updates.
+- `refreshSeconds`: how often the page updates. It also updates as soon as a new hub reading is due; the line under "Updated" fills up until then.
 - `idleBelowKbps`: below this speed a device counts as idle.
+- `trafficMinutes`: how many minutes of readings the download and upload bar charts show.
 - `appTimeoutSeconds`: how long the desktop app waits for an answer from the dashboard.
 
 ## How it works
 
-- **Now** reads the hub's status pages every `pollSeconds`: which devices are online, how they connect and their signal. Speed now is how fast the hub's data totals grew over the last minute.
+- **Now** reads the hub's status pages every `pollSeconds`: which devices are online, how they connect and their signal. Speed now is how fast the hub's data totals grew over the last minute. The download now and upload now tiles add these up across all devices. They count all traffic through the hub, including traffic between devices at home, because the hub doesn't publish its broadband line's own totals without a login. They show … until there are two readings to compare. Their bar charts have one bar per hub reading over the last `trafficMinutes`. These are kept in memory only, so the charts start empty when the dashboard starts (labelled "since" that time), and any reading it missed is left blank.
 - **History** comes from the hub's own event log, read when you enter the hub password on the History tab. The password is kept in memory only, never saved. It's re-read every `logMinutes` while History is open, and forgotten `logForgetMinutes` after History was last open. Read-only: it logs out after each read. Because it's the hub's own record, it covers times this PC was off. The hub's log only holds so much, so if it fills up before it's next read, the missing stretch is shown as a gap.
 - **Network** shows the internet and hub response right now, timed from this PC (no login, no data sent, nothing kept), where devices connect, and a tidy-up list.
 

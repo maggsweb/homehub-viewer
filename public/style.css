@@ -59,6 +59,10 @@ tr.hubev td { background: light-dark(#f7f8fa, #1a1e22); } tr.gap td { background
 .scroller > div > .card:first-child { border-radius: 0 0 10px 10px; }
 .history td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .history td:nth-child(4) { white-space: normal; }
 .devices td.watch { font-size: 16px; }
+.tile.traffic { flex: 2 1 240px; }
+.tile.traffic svg { display: block; width: 100%; height: 36px; margin: 10px 0 4px; border-bottom: 1px solid var(--line); }
+.tile.traffic rect { fill: var(--accent); opacity: .75; } .tile.traffic rect:hover { opacity: 1; }
+.tile.traffic small { font-size: 12px; }
 .tile.badtile { border-color: var(--bad); } .tile.badtile b { color: var(--bad); }
 #nmesh, #ntidy { padding: 14px 0 6px; } #nmesh h2, #ntidy h2, #ntidy h3 { padding: 0 16px; } #ntidy h3 { font-size: 14px; margin: 14px 0 4px; }
 .pad { padding: 4px 16px 8px; margin: 0; }

@@ -12,5 +12,6 @@
   "logForgetMinutes": 10,
   "refreshSeconds": 5,
   "idleBelowKbps": 100,
+  "trafficMinutes": 10,
   "appTimeoutSeconds": 40
 }
