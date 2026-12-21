@@ -68,7 +68,7 @@ function render() {
   $('hicon').setAttribute('aria-label', open ? '(unlocked)' : '(locked)');
   renderAlerts();
   countdown();
-  ({ now: renderNow, history: renderHistory, ports: renderPorts, network: renderNetwork })[view]();
+  ({ now: renderNow, history: renderHistory, network: renderNetwork })[view]();
   if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -300,78 +300,121 @@ function renderHistory() {
     `Show older (${rows.length - shown.length} more)`)) : '');
 }
 
-// Network tab: live response times, where devices connect, and a tidy-up list.
+// Network tab: live internet and hub response times, then a diagram of where every online device
+// connects. The response times are timed from this PC and still show while the hub can't be read.
 const ms = (v) => (v == null ? '–' : `${v < 10 ? v.toFixed(1) : Math.round(v)} ms`);
 
 function renderNetwork() {
   const live = state.health;
   const tile = (big, small, cls = '') => el('div', { class: `tile ${cls}` }, el('b', {}, big), el('span', {}, small));
-  $('ntiles').replaceChildren(!live ? tile('…', 'Checking the internet') : live.net == null
+  const devs = state.hub.ok ? state.devices.filter((d) => d.online && d.type !== 'BT Wi-Fi equipment') : null;
+  $('ntiles').replaceChildren(...[!live ? tile('…', 'Checking the internet') : live.net == null
     ? tile(live.hub == null ? 'No network' : 'Down', live.hub == null ? 'This PC can’t reach the hub' : 'The hub is up, but the internet isn’t answering', 'badtile')
     : tile(ms(live.net), 'internet response now'),
-  tile(live ? ms(live.hub) : '…', 'hub response now'));
+  tile(live ? ms(live.hub) : '…', 'hub response now'),
+  devs && tile(String(devs.filter((d) => d.link === 'Cable' || d.port).length), 'devices wired'),
+  devs && tile(String(devs.filter((d) => d.link && d.link !== 'Cable' && !d.port).length), 'devices on Wi-Fi')].filter(Boolean));
   if (hubDown('network')) return;
-
-  // Where devices connect: online devices by Hub or Disc and by band.
-  const on = state.devices.filter((d) => d.online && d.type !== 'BT Wi-Fi equipment');
-  const links = ['5 GHz', '2.4 GHz', 'Cable'];
-  const row = (via) => {
-    const ds = on.filter((d) => d.via === via);
-    return el('tr', {}, el('td', {}, el('b', {}, via)), ...links.map((l) => el('td', { class: 'num' }, String(ds.filter((d) => d.link === l).length))),
-      el('td', { class: 'num' }, String(ds.filter((d) => d.signal != null && d.signal < -70).length)),
-      el('td', { class: 'num' }, speed(ds.reduce((x, d) => x + (d.down ?? 0) + (d.up ?? 0), 0))), el('td', { class: 'num' }, el('b', {}, String(ds.length))));
-  };
-  const other = on.filter((d) => !['Hub', 'Disc'].includes(d.via)).length;
-  const slow = on.filter((d) => d.link === '2.4 GHz').sort(sorts.name);
-  $('nmesh').replaceChildren(el('h2', {}, 'Where devices connect'),
-    el('table', {}, el('thead', {}, el('tr', {}, ['', ...links, 'Weak signal', 'Speed now', 'Total'].map((t, i) => el('th', { class: i ? 'num' : '' }, t)))),
-      el('tbody', {}, row('Hub'), row('Disc'))),
-    el('p', { class: 'muted pad' }, [other && `${other} online device${other > 1 ? 's' : ''} not reported as on the Hub or Disc. `,
-      slow.length ? `On 2.4 GHz: ${slow.map((d) => d.name).join(', ')}. 2.4 GHz reaches further but is slower; many smart devices only support it.` : ''].filter(Boolean).join('')));
-
-  // Tidy-up: new arrivals and devices not seen for a month.
-  const now = Date.now(), dayMs = 864e5;
-  const fresh = state.devices.filter((d) => d.firstSeen && now - d.firstSeen < 7 * dayMs).sort((a, b) => b.firstSeen - a.firstSeen);
-  const stale = state.devices.filter((d) => !d.online && (!d.lastSeen || now - d.lastSeen > 30 * dayMs)).sort((a, b) => (a.lastSeen ?? 0) - (b.lastSeen ?? 0));
-  const list = (title, ds, note, empty) => el('div', {}, el('h3', {}, title, el('span', { class: 'muted' }, ` (${ds.length})`)),
-    ds.length ? el('table', {}, el('tbody', {}, ds.map((d) => el('tr', { class: 'click', onclick: () => openEdit(d.mac) },
-      el('td', {}, el('button', { class: 'linkish' }, d.name), el('small', {}, [d.type, d.status === 'watch' && 'watching'].filter(Boolean).join(' · '))),
-      el('td', { class: 'num muted' }, note(d)))))) : el('p', { class: 'muted pad' }, empty));
-  $('ntidy').replaceChildren(el('h2', {}, 'Tidy up'),
-    list('New in the last 7 days', fresh, (d) => `first seen ${when(d.firstSeen)}`, 'No new devices this week.'),
-    list('Not seen for 30 days or more', stale, (d) => (d.lastSeen ? `last seen ${when(d.lastSeen)}` : 'never seen online'), 'Every device has been online in the last 30 days.'),
-    el('p', { class: 'muted pad' }, 'Click a device to rename it, set its type or change its alerts. The hub keeps its own list, so devices can’t be removed from here.'));
+  renderDiagram();
 }
 
-// Ports tab: what is plugged into or connected to each Hub and Disc socket or Wi-Fi band, and how
-// each device got its address. Only what the hub publishes without a login: it doesn't list empty
-// sockets, or link speeds.
+// The Network tab's diagram: the Hub and Disc (circle), with what is plugged into or
+// connected to each Ethernet socket and Wi-Fi band hanging off them. Only what the hub publishes
+// without a login: it doesn't list empty sockets, or link speeds.
 const hours = (s) => (s == null ? '' : s % 3600 === 0 ? `${s / 3600} h` : `${(s / 3600).toFixed(1)} h`);
-function renderPorts() {
-  if (hubDown('ports')) return;
-  const on = state.devices.filter((d) => d.online);
-  const where = (d) => {
-    if (d.type === 'BT Wi-Fi equipment') return 'BT Wi-Fi Discs';
-    if (d.port) return `Hub · Ethernet socket ${d.port}`;
-    if (!d.via || !d.link) return 'Not reported by the hub';
-    return `${d.via} · ${d.link === 'Cable' ? 'Ethernet' : `${d.link} Wi-Fi`}`;
-  };
-  const order = (k) => [/^Hub · Ethernet socket/, /^Hub · Ethernet$/, /^Hub · 5/, /^Hub · 2/, /^Disc · Ethernet/, /^Disc · 5/, /^Disc · 2/, /^BT/, /^Not/].findIndex((r) => r.test(k));
-  const groups = Map.groupBy(on.sort(sorts.name), where);
-  const keys = [...groups.keys()].sort((a, b) => order(a) - order(b) || a.localeCompare(b));
-  const count = (a) => on.filter((d) => d.address === a).length;
-  const tile = (n, t) => el('div', { class: 'tile' }, el('b', {}, String(n)), el('span', {}, t));
-  $('ptiles').replaceChildren(tile(on.filter((d) => d.link === 'Cable' || d.port).length, 'wired'),
-    tile(count('Dynamic'), 'dynamic addresses'), tile(count('Reserved'), 'reserved addresses'), tile(count('Static'), 'static addresses'));
-  $('plist').replaceChildren(...keys.map((k) => el('div', { class: 'card ports' },
-    el('h2', {}, k, el('span', { class: 'muted' }, ` (${groups.get(k).length})`)),
-    el('table', {}, el('thead', {}, el('tr', {}, ['Device', 'IP address', 'Address', 'Lease'].map((t, i) => el('th', { class: i === 3 ? 'num' : '' }, t)))),
-      el('tbody', {}, groups.get(k).map((d) => el('tr', { class: 'click', onclick: () => openEdit(d.mac) },
-        el('td', {}, el('button', { class: 'linkish' }, d.name), el('small', {}, d.type)),
-        el('td', {}, d.ip || el('span', { class: 'muted' }, 'none')),
-        el('td', {}, d.address ? el('span', { class: `tag ${d.address.toLowerCase()}` }, d.address) : el('span', { class: 'muted' }, 'unknown')),
-        el('td', { class: 'num muted' }, hours(d.leaseSeconds)))))))));
+const ICONS = [[/phone/i, '📱'], [/tablet|ipad/i, '📲'], [/laptop|macbook|notebook/i, '💻'], [/\bpc\b|desktop|computer|imac/i, '🖥️'],
+  [/tv|television/i, '📺'], [/speaker|echo|sonos|alexa|nest/i, '🔊'], [/camera|cam\b|cctv|tapo|doorbell|ring/i, '📷'], [/console|xbox|playstation|ps\d|switch/i, '🎮'],
+  [/printer/i, '🖨️'], [/plug|socket|bulb|light/i, '💡'], [/stream|stick|chromecast|roku|fire/i, '📡'], [/watch/i, '⌚'],
+  [/server|nas/i, '🗄️'], [/powerline/i, '🔌'], [/bt wi-fi/i, '📶']];
+const icon = (d) => ICONS.find(([r]) => r.test(`${d.type} ${d.name}`))?.[1] ?? null;
+// Signal as four bars: -50 dBm or better is full, below -80 is one.
+const bars = (dbm) => { const n = dbm >= -50 ? 4 : dbm >= -60 ? 3 : dbm >= -70 ? 2 : 1;
+  return el('span', { class: `bars${n < 2 ? ' weak' : ''}`, title: `Signal ${dbm} dBm`, 'aria-label': `signal ${n} of 4` },
+    [1, 2, 3, 4].map((i) => el('i', { class: i <= n ? 'on' : '' }))); };
+
+function devBubble(d) {
+  const busy = (d.down ?? 0) + (d.up ?? 0) >= ACTIVE() && ACTIVE() > 0;
+  const tip = [d.name, d.type, d.ip && `IP ${d.ip}`, d.address && `${d.address} address${d.leaseSeconds != null ? `, lease ${hours(d.leaseSeconds)}` : ''}`,
+    d.signal != null && `Signal ${d.signal} dBm`, busy && `Using ${speed((d.down ?? 0) + (d.up ?? 0))} now`].filter(Boolean).join('\n');
+  return el('button', { class: `dev ${(d.address || 'unknown').toLowerCase()}`, title: tip, 'data-focus': `p-${d.mac}`, onclick: () => openEdit(d.mac) },
+    el('span', { class: 'face' }, icon(d) ?? el('b', {}, (d.name || '?').slice(0, 1).toUpperCase()), busy ? el('i', { class: 'busy', title: 'Busy now' }) : null),
+    el('span', { class: 'dname' }, d.name || d.mac),
+    el('small', {}, d.ip || 'no IP', d.signal != null ? bars(d.signal) : null));
 }
+
+const wires = () => { const s = document.createElementNS(SVG, 'svg'); s.setAttribute('class', 'wires'); s.setAttribute('aria-hidden', 'true'); return s; };
+function renderDiagram() {
+  const on = state.devices.filter((d) => d.online);
+  const discs = on.filter((d) => d.type === 'BT Wi-Fi equipment');
+  const devs = on.filter((d) => d.type !== 'BT Wi-Fi equipment').sort(sorts.name);
+
+  // Each device goes on one branch: a Hub Ethernet socket, or a Hub or Disc band or Ethernet.
+  const branchOf = (d) => d.port ? ['Hub', `sock:${d.port}`] : ['Hub', 'Disc'].includes(d.via) && d.link ? [d.via, d.link] : null;
+  const byVia = { Hub: new Map(), Disc: new Map() }, lost = [];
+  for (const d of devs) {
+    const b = branchOf(d);
+    if (!b) { lost.push(d); continue; }
+    const m = byVia[b[0]]; if (!m.has(b[1])) m.set(b[1], []); m.get(b[1]).push(d);
+  }
+  const rank = (k) => (k.startsWith('sock:') ? 0 : ['Cable', '5 GHz', '2.4 GHz'].indexOf(k) + 1);
+  const label = (via, k) => k.startsWith('sock:') ? [`Socket ${k.slice(5)}`, `${via} Ethernet socket ${k.slice(5)}`]
+    : k === 'Cable' ? ['Ethernet', `${via} Ethernet (the hub doesn’t say which socket)`] : [k, `${via} ${k} Wi-Fi`];
+  const branches = (via) => [...byVia[via].keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true })).map((k) => {
+    const ds = byVia[via].get(k), air = k !== 'Cable' && !k.startsWith('sock:'), [t, sub] = label(via, k);
+    return el('div', { class: 'branch', 'data-up': via, 'data-air': air || null },
+      el('span', { class: `plabel${air ? ' air' : ''}`, title: sub }, air ? '📶 ' : '🔌 ', el('b', {}, t), el('span', { class: 'n' }, String(ds.length))),
+      el('div', { class: `tray${air ? ' air' : ''}` }, ds.map(devBubble)));
+  });
+
+  const hubBranches = branches('Hub');
+  const hasDisc = discs.length || byVia.Disc.size;
+  if (hasDisc) {
+    // How the Disc reaches the Hub: its own entry in the hub's list says cable or Wi-Fi.
+    const back = discs.find((d) => d.link)?.link;
+    const air = back && back !== 'Cable';
+    hubBranches.push(el('div', { class: 'branch discwrap', 'data-up': 'Hub', 'data-air': air || null },
+      el('div', { class: 'disc', 'data-node': 'Disc', title: discs.map((d) => `${d.name} ${d.ip}`).join('\n') || null },
+        el('span', { class: 'waves', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
+        el('i', { class: 'ring' }), el('i', { class: 'led' }),
+        el('b', {}, discs.length > 1 ? `Discs (${discs.length})` : 'Disc'),
+        el('small', {}, discs.length === 1 ? discs[0].ip : ''),
+        el('small', {}, back ? (air ? `${back} to Hub` : 'cabled to Hub') : '')),
+      el('div', { class: 'branches' }, branches('Disc'))));
+  }
+  const wired = devs.filter((d) => branchOf(d)?.[0] === 'Hub').length;
+  $('pdiagram').replaceChildren(
+    wires(),
+    el('div', { class: 'ptree' },
+      el('div', { class: 'hubbox', 'data-node': 'Hub' },
+        el('span', { class: 'waves', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
+        el('i', { class: 'led', title: 'Hub is answering' }),
+        el('b', {}, 'Hub'), el('small', {}, `${wired} device${wired === 1 ? '' : 's'} direct`),
+        // One lit socket for each Ethernet socket in use: the hub doesn't report empty ones.
+        el('span', { class: 'sockets' }, [...byVia.Hub.keys()].filter((k) => k.startsWith('sock:')).sort().map((k) =>
+          el('i', { title: `Socket ${k.slice(5)} in use` })))),
+      el('div', { class: 'branches' }, hubBranches)),
+    lost.length ? el('div', { class: 'branch lost' }, el('span', { class: 'plabel', title: 'Online, but the hub doesn’t say where it connects' }, el('b', {}, 'Not placed'), el('span', { class: 'n' }, String(lost.length))),
+      el('div', { class: 'tray' }, lost.map(devBubble))) : '');
+  requestAnimationFrame(drawWires);
+}
+
+// Joins each branch to the Hub or Disc above it: solid for cable, dashed for Wi-Fi.
+function drawWires() {
+  const box = $('pdiagram'), svg = box.querySelector('svg.wires');
+  if (!svg || box.closest('[hidden]')) return;
+  const at = box.getBoundingClientRect();
+  svg.replaceChildren(...[...box.querySelectorAll('[data-up]')].map((b) => {
+    const from = box.querySelector(`[data-node="${b.dataset.up}"]`).getBoundingClientRect();
+    const to = (b.querySelector('.plabel, .disc')).getBoundingClientRect();
+    const x1 = from.right - at.left + box.scrollLeft, y1 = from.top + from.height / 2 - at.top;
+    const x2 = to.left - at.left + box.scrollLeft, y2 = to.top + to.height / 2 - at.top, mid = (x1 + x2) / 2;
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
+    if (b.dataset.air != null) p.setAttribute('class', 'air');
+    return p;
+  }));
+}
+new ResizeObserver(() => drawWires()).observe(document.body);
 
 // Suggestions for the Type field, alongside every type already in use.
 const TYPES = ['Smartphone', 'Tablet', 'Laptop', 'PC', 'TV', 'Smart speaker', 'Camera', 'Games console', 'Printer', 'Smart plug', 'Streaming stick', 'Watch', 'Server', 'Powerline'];
@@ -418,9 +461,10 @@ const lockHistory = () => {
 $('hlock').onclick = async () => { lockHistory(); log.log = { ...log.log, unlocked: false }; logFetched = 0; render(); };
 
 function show(v) {
-  view = ['now', 'history', 'ports', 'network'].includes(v) ? v : 'now';
+  if (v === 'ports') v = 'network';   // Ports and Network were one tab each before
+  view = ['now', 'history', 'network'].includes(v) ? v : 'now';
   for (const b of document.querySelectorAll('nav button')) b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  for (const s of ['now', 'history', 'ports', 'network']) $(s).hidden = s !== view;
+  for (const s of ['now', 'history', 'network']) $(s).hidden = s !== view;
   logFetched = 0; refresh();
 }
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => { location.hash = b.dataset.view; };
